@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tularang Claim Register</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f6b4f">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--ink:#17211d;--mute:#5d6b65;--line:#d8dfdc;--acc:#0f6b4f;--on:#fff;--warn:#b45309;--ok:#0f6b4f;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111614;--card:#1b2320;--ink:#e8efec;--mute:#9fada7;--line:#303b37;--acc:#4fc39b;--on:#08130f;--warn:#f0a94f;--ok:#4fc39b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#111614;--card:#1b2320;--ink:#e8efec;--mute:#9fada7;--line:#303b37;--acc:#4fc39b;--on:#08130f;--warn:#f0a94f;--ok:#4fc39b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:800px){main{grid-template-columns:340px minmax(0,1fr);align-items:start}header{grid-column:1/-1}}
+h1{margin:0;font-size:24px}h2{margin:0 0 8px;font-size:18px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+label{display:block;font-size:14px;color:var(--mute);margin-top:10px}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:46px}
+input,select,textarea{width:100%}
+button{cursor:pointer}
+.main{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.row>*{flex:1}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.stats b{display:block;font-size:22px;overflow-wrap:anywhere}.stats span{font-size:13px;color:var(--mute)}
+.bar{height:8px;background:var(--acc);border-radius:4px;margin:2px 0 8px}
+.item{margin-top:10px;border-left:6px solid var(--warn);overflow-wrap:anywhere}
+.item.done{border-left-color:var(--ok)}
+.top{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+small{color:var(--mute);display:block}
+#msg{color:var(--warn);min-height:1.4em;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Tula Ram Jagdish Chand · Claim Register</h1></header>
+<section class="box">
+<h2 id="ft">New claim</h2>
+<label for="company">Company</label><input id="company" list="cos"><datalist id="cos"></datalist>
+<label for="bill">Bill number</label><input id="bill">
+<label for="date">Bill date</label><input id="date" type="date">
+<label for="type">Issue</label><select id="type"><option>Primary scheme not given</option><option>Company claim pending</option><option>Rate difference</option><option>Damage / expiry</option><option>Short supply</option><option>Other</option></select>
+<label for="rate">Rate (₹)</label><input id="rate" type="number" step="any" min="0" inputmode="decimal">
+<label for="amt">Credit amount (₹)</label><input id="amt" type="number" step="any" min="0" inputmode="decimal">
+<label for="note">Narration</label><textarea id="note" rows="3"></textarea>
+<div class="row"><button class="main" id="save" disabled>Save claim</button><button id="clear">Clear</button></div>
+<div id="msg" role="status">Loading your register…</div>
+</section>
+<section>
+<div class="stats">
+<div class="box"><span>Pending amount</span><b id="pa">–</b></div>
+<div class="box"><span>Pending claims</span><b id="pc">–</b></div>
+<div class="box"><span>Received</span><b id="ra">–</b></div>
+</div>
+<div class="box"><h2>Pending by company</h2><div id="bars"><small>Nothing pending.</small></div></div>
+<div class="row"><input id="q" placeholder="Search company or bill no."><select id="f"><option>Pending</option><option>Received</option><option>All</option></select></div>
+<div id="list"></div>
+<div class="row"><button id="bk">Save backup</button><button id="rs">Restore backup</button></div>
+<input id="file" type="file" accept=".json" hidden>
+</section>
+</main>
+<script>
+(async()=>{
+const $=id=>document.getElementById(id),keys=['company','bill','date','type','rate','amt','note'];
+let all=[],db=null,edit=null,ask=null;
+const money=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2});
+const el=(t,text,c)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;if(c)e.className=c;return e};
+const sum=a=>a.reduce((s,x)=>s+(+x.amt||0),0);
+const say=t=>$('msg').textContent=t;
+function reset(){edit=null;keys.forEach(k=>$(k).value='');$('type').selectedIndex=0;$('ft').textContent='New claim'}
+async function write(fn,ok){try{await fn();say(ok);return true}catch(e){say('Not saved. Check the tablet storage and try again.');return false}}
+function render(){
+const p=all.filter(x=>!x.done),r=all.filter(x=>x.done);
+$('pa').textContent=money(sum(p));$('pc').textContent=p.length;$('ra').textContent=money(sum(r));
+$('cos').replaceChildren(...[...new Set(all.map(x=>x.company))].map(c=>{const o=el('option');o.value=c;return o}));
+const by={};p.forEach(x=>by[x.company]=(by[x.company]||0)+(+x.amt||0));
+const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]),max=rows.length?rows[0][1]||1:1;
+$('bars').replaceChildren(...rows.flatMap(([c,v])=>{const b=el('div',null,'bar');b.style.width=Math.max(2,v/max*100)+'%';return[el('div',c+' · '+money(v)),b]}));
+if(!rows.length)$('bars').append(el('small','Nothing pending.'));
+const q=$('q').value.toLowerCase(),f=$('f').value;
+const shown=all.filter(x=>(f==='All'||(f==='Received')===!!x.done)&&(x.company+' '+x.bill).toLowerCase().includes(q)).sort((a,b)=>b.made-a.made);
+$('list').replaceChildren(...shown.map(x=>{
+const d=el('div',null,'box item'+(x.done?' done':'')),top=el('div',null,'top'),acts=el('div',null,'row');
+top.append(el('span',x.company),el('span',money(+x.amt||0)));
+d.append(top,el('small',['Bill '+x.bill,x.date&&x.date.split('-').reverse().join('/'),x.rate&&'Rate ₹'+x.rate].filter(Boolean).join(' · ')),el('div',(x.done?'Received · ':'Pending · ')+x.type));
+if(x.note)d.append(el('small',x.note));
+const btn=(t,fn,c)=>{const b=el('button',t,c);b.onclick=fn;acts.append(b)};
+const ref=()=>db.doc('claims/'+x.id);
+btn(x.done?'Move to pending':'Mark received',()=>write(()=>ref().update({done:!x.done}),'Updated.'),x.done?'':'main');
+btn('Edit',()=>{edit=x.id;keys.forEach(k=>$(k).value=x[k]||'');$('ft').textContent='Edit claim';$('ft').scrollIntoView({behavior:'smooth'})});
+btn(ask===x.id?'Tap again to delete':'Delete',()=>{if(ask!==x.id){ask=x.id;render();return}ask=null;write(()=>ref().delete(),'Deleted.')});
+d.append(acts);return d}));
+if(!shown.length)$('list').append(el('p','No claims to show.'));
+}
+$('q').oninput=$('f').onchange=render;
+$('clear').onclick=()=>{reset();say('')};
+$('save').onclick=async()=>{
+const v={};keys.forEach(k=>v[k]=$(k).value.trim());
+if(!v.company||!v.bill)return say('Enter company and bill number.');
+const old=all.find(x=>x.id===edit);
+if(!old&&all.some(x=>x.company.toLowerCase()===v.company.toLowerCase()&&x.bill===v.bill&&x.type===v.type))return say('This bill and issue is already entered.');
+const id=edit||Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+$('save').disabled=true;
+if(await write(()=>db.doc('claims/'+id).set({...v,done:old?old.done:false,made:old?old.made:Date.now()}),'Saved.'))reset();
+$('save').disabled=false;
+};
+const KEY='trjc-claims',read=()=>JSON.parse(localStorage.getItem(KEY)||'{}');
+let cb;const emit=()=>cb({docs:Object.entries(read()).map(([id,v])=>({id,data:()=>v}))});
+const change=fn=>{const d=read();fn(d);localStorage.setItem(KEY,JSON.stringify(d));emit()};
+db={doc:p=>{const id=p.split('/')[1];return{set:async v=>change(d=>d[id]=v),update:async v=>change(d=>Object.assign(d[id],v)),delete:async()=>change(d=>delete d[id])}},collection:()=>({onSnapshot:(f,fail)=>{cb=f;try{emit()}catch(e){fail()}}})};
+$('bk').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(read())],{type:'application/json'}));a.download='claims-backup-'+new Date().toLocaleDateString('en-CA')+'.json';a.click();say('Backup saved to Downloads.')};
+$('rs').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const n=JSON.parse(await file.text());if(!Object.values(n).every(x=>x&&typeof x.company==='string'&&typeof x.bill==='string'))throw 0;change(d=>Object.assign(d,n));say('Backup restored.')}catch(x){say('This backup file could not be restored.')}e.target.value=''};
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+const fail=()=>say('Could not load your register. Close and open the page again.');
+db.collection('claims').onSnapshot(s=>{all=s.docs.map(d=>({...d.data(),id:d.id}));if($('save').disabled){$('save').disabled=false;say('')}render()},fail);
+})();
+</script>
+</body>
+</html>
